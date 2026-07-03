@@ -1,0 +1,14 @@
+{
+  // 贡献者调试插件: 打开本目录后按 F5 启动「扩展开发主机」窗口
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "运行插件 (Run Extension)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}"],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "preLaunchTask": "npm: compile"
+    }
+  ]
+}

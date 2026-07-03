@@ -1,0 +1,11 @@
+.vscode/**
+.github/**
+src/**
+tsconfig.json
+*.map
+.gitignore
+**/*.ts
+*.vsix
+CONTRIBUTING.md
+node_modules/@vscode/**
+node_modules/.package-lock.json
