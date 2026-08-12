@@ -231,6 +231,27 @@ function getHtml(code: string): string {
   const vscode = acquireVsCodeApi()
   let chart = null
   let currentPeriod = 'day'
+  // 记录当前缩放位置 (dataZoom 的 start/end), 用于刷新时保持不变
+  let zoomStart = 50
+  let zoomEnd = 100
+  // 记录上次渲染的图表类型与周期, 用于区分"同周期刷新"和"切换周期"
+  let lastChartKind = null // 'kline' | 'intraday'
+  let lastPeriod = null
+
+  // 初始化图表并挂载 dataZoom 事件监听(仅一次), 实时记录用户缩放位置
+  function ensureChart() {
+    if (!chart) {
+      chart = echarts.init(document.getElementById('chart'), 'dark')
+      chart.on('dataZoom', function() {
+        const opt = chart.getOption()
+        if (opt && opt.dataZoom && opt.dataZoom[0]) {
+          const dz = opt.dataZoom[0]
+          if (typeof dz.start === 'number') zoomStart = dz.start
+          if (typeof dz.end === 'number') zoomEnd = dz.end
+        }
+      })
+    }
+  }
 
   // ---------- 周期切换按钮 ----------
   document.querySelectorAll('#periods button').forEach(function(btn) {
@@ -345,7 +366,7 @@ function getHtml(code: string): string {
   }
 
   // ---------- 渲染 K 线图 (日/周/月) + MA + MACD ----------
-  function renderKline(bars) {
+  function renderKline(bars, period) {
     const loading = document.getElementById('loading')
     if (!bars || bars.length === 0) {
       loading.style.display = 'block'
@@ -354,8 +375,16 @@ function getHtml(code: string): string {
     }
     loading.style.display = 'none'
 
-    if (!chart) chart = echarts.init(document.getElementById('chart'), 'dark')
-    chart.clear()
+    ensureChart()
+    // 仅在"切换周期"或"图表类型变化"时清空并重置缩放;
+    // 同周期定时刷新则保持用户当前缩放位置不变
+    if (lastChartKind !== 'kline' || lastPeriod !== period) {
+      zoomStart = 50
+      zoomEnd = 100
+      chart.clear()
+    }
+    lastChartKind = 'kline'
+    lastPeriod = period
 
     const dates = bars.map(function(b) { return b.date })
     const closes = bars.map(function(b) { return b.close })
@@ -394,8 +423,8 @@ function getHtml(code: string): string {
         { gridIndex: 2, splitNumber: 2, axisLabel: { show: false }, splitLine: { show: false }, name: 'MACD' },
       ],
       dataZoom: [
-        { type: 'inside', xAxisIndex: [0, 1, 2], start: 50, end: 100 },
-        { show: true, xAxisIndex: [0, 1, 2], type: 'slider', bottom: 0, start: 50, end: 100 },
+        { type: 'inside', xAxisIndex: [0, 1, 2], start: zoomStart, end: zoomEnd },
+        { show: true, xAxisIndex: [0, 1, 2], type: 'slider', bottom: 0, start: zoomStart, end: zoomEnd },
       ],
       series: [
         {
@@ -435,8 +464,12 @@ function getHtml(code: string): string {
     }
     loading.style.display = 'none'
 
-    if (!chart) chart = echarts.init(document.getElementById('chart'), 'dark')
-    chart.clear()
+    ensureChart()
+    // 分时图无缩放; 仅在从 K 线切换过来时清空一次
+    if (lastChartKind !== 'intraday') {
+      chart.clear()
+    }
+    lastChartKind = 'intraday'
 
     const times = points.map(function(p) { return p.time })
     const prices = points.map(function(p) { return p.price })
@@ -491,7 +524,7 @@ function getHtml(code: string): string {
     const msg = event.data
     if (msg.type === 'kline') {
       renderQuote(msg.quote, msg.name)
-      renderKline(msg.bars)
+      renderKline(msg.bars, msg.period)
     } else if (msg.type === 'intraday') {
       renderQuote(msg.quote, msg.name)
       renderIntraday(msg.points, msg.prevClose)
