@@ -7,6 +7,15 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-08-12
+
+### 新增 (Added)
+
+- **K 线买卖信号**：在 K 线详情面板（日 / 周 / 月）叠加买卖点标记——绿色 `B`（买入，标在最低价下方）、红色 `S`（卖出，标在最高价上方）。
+- **MACD 双重确认**：买卖信号由「均线金叉/死叉」升级为「均线金叉/死叉 **且** 近 3 根 K 线内 MACD 也金叉/死叉（DIF 上穿/下穿 DEA）」双重确认，显著过滤震荡市假信号（贵州茅台日 K 实测 10 → 6 个）。
+- **当日研判横幅**：K 线面板顶部新增彩色研判横幅，一眼判断「当天要不要买」——绿色（买入/持有区）、红色（卖出/观望区）、灰色（观望），并显示最近信号方向/日期 + 均线多空 + MACD 多空；最新一根 K 当天出信号时高亮提示。
+- **`stockStatusBar.showSignals` 配置项**（默认开启）：控制是否在 K 线面板显示买卖信号与研判横幅。
+
 ## [0.1.1] - 2026-08-12
 
 ### 修复 (Fixed)
@@ -33,6 +42,7 @@
 - 实时行情与估值指标：腾讯财经 (`qt.gtimg.cn`)
 - K 线与分时数据：腾讯财经 (`web.ifzq.gtimg.cn`)
 
-[Unreleased]: https://github.com/kangcp/stock-statusbar/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/kangcp/stock-statusbar/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/kangcp/stock-statusbar/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/kangcp/stock-statusbar/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/kangcp/stock-statusbar/releases/tag/v0.1.0

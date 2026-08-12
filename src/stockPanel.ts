@@ -71,6 +71,9 @@ async function refreshPanel(code: string): Promise<void> {
   if (!panel) return
 
   const period = panelPeriods.get(code) || 'day'
+  const showSignals = vscode.workspace
+    .getConfiguration('stockStatusBar')
+    .get<boolean>('showSignals', true)
 
   try {
     // 顶部行情始终拉取
@@ -100,6 +103,7 @@ async function refreshPanel(code: string): Promise<void> {
         name: quote?.name || kline?.name || code,
         bars: kline?.bars || [],
         period,
+        showSignals,
       })
     }
   } catch (err) {
@@ -159,6 +163,18 @@ function getHtml(code: string): string {
     gap: 8px;
     margin-bottom: 16px;
   }
+  .verdict {
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+    font-size: 14px;
+    font-weight: 500;
+    border: 1px solid #333;
+    line-height: 1.5;
+  }
+  .verdict.verdict-buy { background: rgba(0,176,80,0.12); border-color: #00b050; color: #4ade80; }
+  .verdict.verdict-sell { background: rgba(255,59,59,0.12); border-color: #ff3b3b; color: #ff8a8a; }
+  .verdict.verdict-neutral { background: #252526; color: #aaa; }
   .stat {
     background: #252526;
     border: 1px solid #333;
@@ -213,6 +229,7 @@ function getHtml(code: string): string {
     <span class="price" id="price">--</span>
     <span class="change" id="change">--</span>
   </div>
+  <div class="verdict" id="verdict" style="display:none"></div>
   <div class="stats" id="stats"></div>
   <div class="toolbar">
     <div class="periods" id="periods">
@@ -365,8 +382,109 @@ function getHtml(code: string): string {
     return { dif: dif, dea: dea, hist: hist }
   }
 
+  // ---------- 计算买卖信号 (均线金叉/死叉 + MACD 双重确认) ----------
+  // 买入 B: MA5 上穿 MA10(金叉) 且 近 lookback 根内 MACD 也金叉(DIF 上穿 DEA)
+  // 卖出 S: MA5 下穿 MA10(死叉) 且 近 lookback 根内 MACD 也死叉(DIF 下穿 DEA)
+  // dates: 日期数组; candle: [open, close, low, high]; macd: {dif, dea, hist}
+  function calcSignals(dates, ma5, ma10, candle, macd) {
+    const markData = []
+    const dif = macd.dif, dea = macd.dea
+    const lookback = 3
+    // 判断窗口 [i-lookback, i] 内 MACD 是否发生金叉(up=true)/死叉(up=false)
+    function macdCross(i, up) {
+      for (let k = Math.max(1, i - lookback); k <= i; k++) {
+        const d0 = dif[k - 1], d1 = dif[k], e0 = dea[k - 1], e1 = dea[k]
+        if (typeof d0 !== 'number' || typeof d1 !== 'number' ||
+            typeof e0 !== 'number' || typeof e1 !== 'number') continue
+        if (up && d0 <= e0 && d1 > e1) return true
+        if (!up && d0 >= e0 && d1 < e1) return true
+      }
+      return false
+    }
+    for (let i = 1; i < ma5.length; i++) {
+      const a0 = ma5[i - 1], a1 = ma5[i]
+      const b0 = ma10[i - 1], b1 = ma10[i]
+      // 任一均线值无效('-'或非数字)时跳过
+      if (typeof a0 !== 'number' || typeof a1 !== 'number' ||
+          typeof b0 !== 'number' || typeof b1 !== 'number') continue
+
+      if (a0 <= b0 && a1 > b1 && macdCross(i, true)) {
+        // 金叉买入: 标在当日最低价(candle[i][2])下方, 绿色 B
+        markData.push({
+          name: 'B',
+          coord: [dates[i], candle[i][2]],
+          value: 'B',
+          symbol: 'pin',
+          symbolSize: 28,
+          symbolOffset: [0, '70%'],
+          itemStyle: { color: '#00b050' },
+          label: { show: true, color: '#fff', fontSize: 11, fontWeight: 'bold', formatter: 'B' },
+        })
+      } else if (a0 >= b0 && a1 < b1 && macdCross(i, false)) {
+        // 死叉卖出: 标在当日最高价(candle[i][3])上方, 红色 S
+        markData.push({
+          name: 'S',
+          coord: [dates[i], candle[i][3]],
+          value: 'S',
+          symbol: 'pin',
+          symbolSize: 28,
+          symbolRotate: 180,
+          symbolOffset: [0, '-70%'],
+          itemStyle: { color: '#ff3b3b' },
+          label: { show: true, color: '#fff', fontSize: 11, fontWeight: 'bold', formatter: 'S', rotate: 180 },
+        })
+      }
+    }
+    return markData
+  }
+
+  // ---------- 生成当前研判横幅 (当天要不要买) ----------
+  // 综合: 最近信号方向/日期 + 均线多空(MA5 vs MA10) + MACD 多空(DIF vs DEA)
+  function renderVerdict(dates, ma5, ma10, macd, signalPoints, showSignals) {
+    const el = document.getElementById('verdict')
+    if (!el) return
+    if (showSignals === false || !dates || dates.length === 0) {
+      el.style.display = 'none'
+      return
+    }
+    el.style.display = 'block'
+
+    // 从数组末尾取最后一个有效数字
+    function lastValid(arr) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        if (typeof arr[i] === 'number') return arr[i]
+      }
+      return null
+    }
+    const lastDate = dates[dates.length - 1]
+    const last = signalPoints.length ? signalPoints[signalPoints.length - 1] : null
+    const ma5v = lastValid(ma5), ma10v = lastValid(ma10)
+    const maBull = (ma5v != null && ma10v != null) ? ma5v > ma10v : null
+    const difv = lastValid(macd.dif), deav = lastValid(macd.dea)
+    const macdBull = (difv != null && deav != null) ? difv > deav : null
+    const maTxt = maBull == null ? '' : (' · 均线' + (maBull ? '多头(MA5>MA10)' : '空头(MA5<MA10)'))
+    const macdTxt = macdBull == null ? '' : (' · MACD' + (macdBull ? '多头' : '空头'))
+
+    let text, cls
+    if (!last) {
+      text = '📊 当前研判：观望（近期无金叉/死叉双重确认信号）' + maTxt + macdTxt
+      cls = 'verdict-neutral'
+    } else {
+      const isBuy = last.name === 'B'
+      const sigDate = last.coord[0]
+      const today = (sigDate === lastDate)
+      cls = isBuy ? 'verdict-buy' : 'verdict-sell'
+      const head = today
+        ? (isBuy ? '⚡ 最新一根出现【买入 B】信号！' : '⚡ 最新一根出现【卖出 S】信号！')
+        : ('📊 当前研判：' + (isBuy ? '买入/持有区' : '卖出/观望区'))
+      text = head + ' · 最近信号 ' + (isBuy ? '买入B' : '卖出S') + ' @ ' + sigDate + maTxt + macdTxt
+    }
+    el.textContent = text
+    el.className = 'verdict ' + cls
+  }
+
   // ---------- 渲染 K 线图 (日/周/月) + MA + MACD ----------
-  function renderKline(bars, period) {
+  function renderKline(bars, period, showSignals) {
     const loading = document.getElementById('loading')
     if (!bars || bars.length === 0) {
       loading.style.display = 'block'
@@ -396,6 +514,10 @@ function getHtml(code: string): string {
     const ma20 = calcMA(closes, 20)
     const ma60 = calcMA(closes, 60)
     const macd = calcMACD(closes)
+    // 买卖信号 (均线金叉/死叉 + MACD 双重确认), showSignals 关闭时为空数组
+    const signalPoints = showSignals !== false ? calcSignals(dates, ma5, ma10, candle, macd) : []
+    // 顶部研判横幅 (当天要不要买)
+    renderVerdict(dates, ma5, ma10, macd, signalPoints, showSignals)
 
     chart.setOption({
       backgroundColor: 'transparent',
@@ -433,6 +555,10 @@ function getHtml(code: string): string {
             color: '#ff5252', color0: '#00e676',
             borderColor: '#ff5252', borderColor0: '#00e676',
           },
+          markPoint: {
+            silent: true,
+            data: signalPoints,
+          },
         },
         { name: 'MA5', type: 'line', data: ma5, smooth: true, symbol: 'none', lineStyle: { width: 1, color: '#e6a23c' } },
         { name: 'MA10', type: 'line', data: ma10, smooth: true, symbol: 'none', lineStyle: { width: 1, color: '#409eff' } },
@@ -465,6 +591,9 @@ function getHtml(code: string): string {
     loading.style.display = 'none'
 
     ensureChart()
+    // 分时图不显示买卖研判横幅
+    const vEl = document.getElementById('verdict')
+    if (vEl) vEl.style.display = 'none'
     // 分时图无缩放; 仅在从 K 线切换过来时清空一次
     if (lastChartKind !== 'intraday') {
       chart.clear()
@@ -524,7 +653,7 @@ function getHtml(code: string): string {
     const msg = event.data
     if (msg.type === 'kline') {
       renderQuote(msg.quote, msg.name)
-      renderKline(msg.bars, msg.period)
+      renderKline(msg.bars, msg.period, msg.showSignals)
     } else if (msg.type === 'intraday') {
       renderQuote(msg.quote, msg.name)
       renderIntraday(msg.points, msg.prevClose)
