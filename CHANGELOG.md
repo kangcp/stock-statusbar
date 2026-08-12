@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-08-12
+
+### 修复 (Fixed)
+
+- **K 线缩放刷新被重置**：修复缩小查看长期 K 线后，每次定时刷新缩放位置被重置回默认视图的问题。现在同周期定时刷新会保持用户当前缩放位置不变，仅在切换周期（分时 / 日 / 周 / 月）时才重置缩放。
+
 ## [0.1.0] - 2026-07-03
 
 ### 新增 (Added)
@@ -27,5 +33,6 @@
 - 实时行情与估值指标：腾讯财经 (`qt.gtimg.cn`)
 - K 线与分时数据：腾讯财经 (`web.ifzq.gtimg.cn`)
 
-[Unreleased]: https://github.com/<your-github-username>/stock-statusbar/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/<your-github-username>/stock-statusbar/releases/tag/v0.1.0
+[Unreleased]: https://github.com/kangcp/stock-statusbar/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/kangcp/stock-statusbar/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/kangcp/stock-statusbar/releases/tag/v0.1.0
